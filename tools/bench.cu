@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
         // CPU reference (single thread), timed with a wall clock.
         std::vector<float> ref(outN);
         const int cpuIters = 10;
+        preprocess_cpu(frame.data(), p, ref.data());  // warm-up (page faults, CPU clocks)
         auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < cpuIters; ++i)
             for (int n = 0; n < batch; ++n) preprocess_cpu(frame.data(), p, ref.data());

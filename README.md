@@ -111,26 +111,43 @@ and tests with `-DLB_CPU_ONLY=ON`.
 
 ## Benchmarks
 
-Kernel time per frame for 640×640 output, in ms, measured with CUDA events and averaged
-over 500 iterations after warm-up. The CPU reference is single-threaded `-O3`.
+**Jetson AGX Orin** (16 SMs, CC 8.7, CUDA 12.6). Output 640×640, batch 1. GPU times are
+from CUDA events, averaged over 500 iterations after warm-up. The CPU reference is
+single-threaded on the Orin's Arm cores, Release build.
 
-<!-- Fill in from `./build/bench` on your hardware -->
+| Source | CPU ref | naive | fused | vec2 | fp16 | fused vs naive | best vs naive |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 640×480 | 7.016 ms* | 0.159 ms | 0.057 ms | 0.041 ms | **0.028 ms** | 2.8× | 5.7× |
+| 1280×720 | 4.632 ms | 0.126 ms | 0.045 ms | 0.045 ms | **0.033 ms** | 2.8× | 3.8× |
+| 1920×1080 | 4.685 ms | 0.148 ms | 0.099 ms | 0.075 ms | **0.049 ms** | 1.5× | 3.0× |
+| 3840×2160 | 4.935 ms | 0.211 ms | 0.102 ms | 0.094 ms | **0.062 ms** | 2.1× | 3.4× |
 
-| GPU | Source | CPU ref | naive | fused | vec2 | fp16 | fused vs naive |
-|---|---|---|---|---|---|---|---|
-| Jetson AGX Orin | 1920×1080 | | | | | | |
-| Jetson AGX Orin | 3840×2160 | | | | | | |
-| RTX ____ | 1920×1080 | | | | | | |
+\* First row ran before the CPU had warmed up; later versions of `bench` add a warm-up call.
 
-End-to-end, pinned host 1080p frame → H2D → fused kernel:
+What the numbers show:
+- **Fusing** removes the intermediate buffers and three of the four operations, which
+  makes it 1.5–2.8× faster than the naive port. Compared with the single-threaded CPU
+  reference it is 47–124× faster.
+- **vec2** (cached column coefficients and `float2` stores) is up to 1.4× faster than
+  plain fused at 640×480 and 1.3× at 1080p. At 720p it makes no difference.
+- **fp16 output is the fastest in every case.** The 4.9 MB float32 output tensor is a
+  large share of the DRAM traffic, so halving it helps more than any change to the math.
+  That suggests the kernel is limited by memory bandwidth, not compute.
+- 4K costs only slightly more than 1080p. The kernel reads just the ~2×2 neighbourhood
+  for each output pixel, not the full 25 MB frame.
 
-| GPU | 1 stream (ms/frame) | 2 streams (ms/frame) |
-|---|---|---|
-| | | |
+End-to-end, with a pinned host 1080p frame → `cudaMemcpyAsync` → fused kernel, over 200
+frames:
 
-On discrete GPUs the H2D copy (6.2 MB per 1080p frame) costs more than the kernel. With
-two streams, frame *i+1* is uploaded while frame *i* is processed. On Jetson, CPU and GPU
-share DRAM, so a real pipeline skips the copy and uses zero-copy (pinned/mapped) buffers.
+| GPU | 1 stream | 2 streams |
+|---|---:|---:|
+| Jetson AGX Orin | 0.344 ms/frame (2905 FPS) | 0.305 ms/frame (3275 FPS) |
+
+The 6.2 MB copy costs far more than the kernel. With two streams the upload of frame
+*i+1* overlaps the kernel of frame *i*, which saves about 11%. On Jetson the CPU and GPU
+share the same DRAM, so this "copy" is really a DRAM-to-DRAM memcpy. A production
+pipeline would skip it with zero-copy (mapped pinned) buffers, or by reading camera
+buffers straight from the capture path.
 
 ### Profiling
 
