@@ -4,8 +4,6 @@ Fused CUDA kernels for **YOLO letterbox preprocessing**: camera frame (BGR uint8
 → network input tensor (RGB float32/fp16, NCHW, `[0, 1]`) in a **single kernel
 launch**, checked against a CPU reference and OpenCV.
 
-![CI](https://github.com/AselaMViraj/cuda-yolo-preprocess/actions/workflows/ci.yml/badge.svg)
-
 ## Why
 
 In real-time detection pipelines (multi-camera sports tracking on Jetson AGX Orin, in my
@@ -88,9 +86,22 @@ PASS: matches OpenCV within 1/255
 The remaining sub-1/255 differences are expected: OpenCV's uint8 `INTER_LINEAR` uses
 11-bit fixed-point weights and rounds to uint8, while this code interpolates in float.
 
-`test_gpu` then checks each GPU kernel against the CPU reference. Tolerances: 1e-5 for
+`test_gpu` then checks each GPU kernel against the CPU reference on 8 cases (landscape,
+portrait, 4K batch, upscale, odd sizes, batch of 3, tiny). Tolerances: 1e-5 for
 fused/vec2 (same math, only FMA contraction differs), 1e-3 for fp16, 0.6/255 for naive
-(which rounds to uint8 in the middle).
+(which rounds to uint8 in the middle). On Jetson AGX Orin:
+
+```
+$ ./build/test_gpu
+[PASS] fused  1920x1080 -> 640x640 b=1  max|err| = 0.00e+00 (tol 1.0e-05)
+[PASS] vec2   1920x1080 -> 640x640 b=1  max|err| = 0.00e+00 (tol 1.0e-05)
+[PASS] fp16   1920x1080 -> 640x640 b=1  max|err| = 2.43e-04 (tol 1.0e-03)
+[PASS] naive  1920x1080 -> 640x640 b=1  max|err| = 2.98e-08 (tol 2.4e-03)
+...
+ALL PASSED (0 failures)
+```
+
+The fused and vec2 kernels match the CPU reference bit-for-bit in all 8 cases.
 
 ## Build & run
 
@@ -105,9 +116,7 @@ ctest --test-dir build --output-on-failure
 ./build/bench                    # --dst 640 --batch 4 --sizes 1920x1080,3840x2160
 ```
 
-There's no GPU on the CI runners, so CI checks the CPU reference against OpenCV and
-compiles all CUDA targets for sm_75/86/87/89. Without CUDA you can still build the reference
-and tests with `-DLB_CPU_ONLY=ON`.
+Without CUDA you can still build and test the CPU reference with `-DLB_CPU_ONLY=ON`.
 
 ## Benchmarks
 
