@@ -1,0 +1,27 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  cpu-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (CPU only)
+        run: cmake -S . -B build -DLB_CPU_ONLY=ON && cmake --build build -j
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Compare with OpenCV
+        run: |
+          pip install opencv-python-headless numpy
+          python3 scripts/verify_opencv.py --bin build/dump_cpu
+
+  cuda-build:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake
+        run: apt-get update && apt-get install -y --no-install-recommends cmake
+      - name: Build all CUDA targets (sm_75 / 86 / 87 / 89)
+        run: cmake -S . -B build && cmake --build build -j

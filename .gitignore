@@ -1,0 +1,6 @@
+build/
+*.bin
+*.ppm
+*.nsys-rep
+*.ncu-rep
+__pycache__/
